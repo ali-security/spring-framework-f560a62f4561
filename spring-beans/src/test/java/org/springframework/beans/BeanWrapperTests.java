@@ -16,6 +16,8 @@
 
 package org.springframework.beans;
 
+import java.io.ByteArrayInputStream;
+import java.io.InputStream;
 import java.util.Collections;
 import java.util.Map;
 import java.util.Optional;
@@ -25,6 +27,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.testfixture.beans.TestBean;
 import org.springframework.core.OverridingClassLoader;
 import org.springframework.core.io.DefaultResourceLoader;
+import org.springframework.core.io.UrlResource;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
@@ -153,7 +156,7 @@ class BeanWrapperTests extends AbstractPropertyAccessorTests {
 	}
 
 	@Test
-	void propertyDescriptors() {
+	void propertyDescriptors() throws Exception {
 		TestBean target = new TestBean();
 		target.setSpouse(new TestBean());
 		BeanWrapper accessor = createAccessor(target);
@@ -187,6 +190,45 @@ class BeanWrapperTests extends AbstractPropertyAccessorTests {
 		OverridingClassLoader ocl = new OverridingClassLoader(getClass().getClassLoader());
 		accessor.setPropertyValue("classLoader", ocl);
 		assertThat(accessor.getPropertyValue("classLoader")).isSameAs(ocl);
+
+		accessor = createAccessor(new UrlResource("https://spring.io"));
+
+		assertThat(accessor.isReadableProperty("class.package")).isFalse();
+		assertThat(accessor.isReadableProperty("class.module")).isFalse();
+		assertThat(accessor.isReadableProperty("class.classLoader")).isFalse();
+		assertThat(accessor.isReadableProperty("class.name")).isTrue();
+		assertThat(accessor.isReadableProperty("class.simpleName")).isTrue();
+		assertThat(accessor.isReadableProperty("URL.protocol")).isTrue();
+		assertThat(accessor.isReadableProperty("URL.host")).isTrue();
+		assertThat(accessor.isReadableProperty("URL.port")).isTrue();
+		assertThat(accessor.isReadableProperty("URL.file")).isTrue();
+		assertThat(accessor.isReadableProperty("URL.content")).isFalse();
+		assertThat(accessor.isReadableProperty("inputStream")).isFalse();
+		assertThat(accessor.isReadableProperty("filename")).isTrue();
+		assertThat(accessor.isReadableProperty("description")).isTrue();
+
+		accessor = createAccessor(new ActiveResource());
+
+		assertThat(accessor.isReadableProperty("resource")).isTrue();
+	}
+
+	@Test
+	void readOnlyAutoCloseablePropertiesNotExposed() {
+		StreamHolder target = new StreamHolder();
+		BeanWrapper accessor = createAccessor(target);
+
+		assertThat(accessor.isReadableProperty("inputStream")).isFalse();
+		assertThat(accessor.isReadableProperty("inputStream.class")).isFalse();
+		assertThat(accessor.isReadableProperty("plainInputStream")).isFalse();
+		assertThat(accessor.isReadableProperty("plainInputStream.class")).isFalse();
+		assertThat(accessor.isReadableProperty("defaultInputStream")).isFalse();
+		assertThat(accessor.isReadableProperty("defaultInputStream.class")).isFalse();
+		assertThat(target.openedStreams).isEqualTo(0);
+
+		assertThat(accessor.isReadableProperty("plainName")).isTrue();
+		assertThat(accessor.getPropertyValue("plainName")).isEqualTo("holder");
+		assertThat(accessor.isReadableProperty("writableInputStream")).isTrue();
+		assertThat(accessor.isWritableProperty("writableInputStream")).isTrue();
 	}
 
 	@Test
@@ -329,6 +371,18 @@ class BeanWrapperTests extends AbstractPropertyAccessorTests {
 	}
 
 
+	public static class ActiveResource implements AutoCloseable {
+
+		public ActiveResource getResource() {
+			return this;
+		}
+
+		@Override
+		public void close() throws Exception {
+		}
+	}
+
+
 	public static class GetterWithOptional {
 
 		public TestBean value;
@@ -339,6 +393,55 @@ class BeanWrapperTests extends AbstractPropertyAccessorTests {
 
 		public Optional<TestBean> getObject() {
 			return Optional.ofNullable(this.value);
+		}
+	}
+
+
+	private interface StreamSource {
+
+		InputStream openStream();
+
+		default InputStream getDefaultInputStream() {
+			return openStream();
+		}
+	}
+
+
+	@SuppressWarnings("unused")
+	private static class StreamHolder implements StreamSource {
+
+		private final InputStream plainInputStream = new ByteArrayInputStream(new byte[0]);
+
+		private final String plainName = "holder";
+
+		private InputStream writableInputStream;
+
+		int openedStreams;
+
+		@Override
+		public InputStream openStream() {
+			this.openedStreams++;
+			return new ByteArrayInputStream(new byte[0]);
+		}
+
+		public InputStream getInputStream() {
+			return openStream();
+		}
+
+		public InputStream plainInputStream() {
+			return openStream();
+		}
+
+		public String plainName() {
+			return this.plainName;
+		}
+
+		public InputStream getWritableInputStream() {
+			return this.writableInputStream;
+		}
+
+		public void setWritableInputStream(InputStream writableInputStream) {
+			this.writableInputStream = writableInputStream;
 		}
 	}
 
