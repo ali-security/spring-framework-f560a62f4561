@@ -787,6 +787,51 @@ class DataBinderTests {
 		assertThat(ObjectUtils.containsElement(disallowedFields, "someMap[key4]")).isTrue();
 	}
 
+	@Test
+	void testBindingWithMissingSeparatorAfterMapKeyDoesNotBypassDisallowedFields() {
+		TestBean rod = new TestBean();
+		DataBinder binder = new DataBinder(rod);
+		binder.setDisallowedFields("someMap[key1]");
+
+		MutablePropertyValues pvs = new MutablePropertyValues();
+		pvs.add("someMap[key1]x", "value1");
+
+		assertThatExceptionOfType(InvalidPropertyException.class).isThrownBy(() -> binder.bind(pvs));
+		assertThat(rod.getSomeMap().get("key1")).isNull();
+	}
+
+	@Test
+	void testBindingWithMissingSeparatorAfterIndexDoesNotBypassDisallowedFields() {
+		IndexedTestBean tb = new IndexedTestBean();
+		DataBinder binder = new DataBinder(tb);
+		binder.setDisallowedFields("array[0].name", "map[key1].name");
+
+		MutablePropertyValues pvs = new MutablePropertyValues();
+		pvs.add("array[0]x.name", "hacked");
+		assertThatExceptionOfType(InvalidPropertyException.class).isThrownBy(() -> binder.bind(pvs));
+
+		MutablePropertyValues pvs2 = new MutablePropertyValues();
+		pvs2.add("map[key1]x.name", "hacked");
+		assertThatExceptionOfType(InvalidPropertyException.class).isThrownBy(() -> binder.bind(pvs2));
+
+		assertThat(tb.getArray()[0].getName()).isEqualTo("name0");
+		assertThat(((TestBean) tb.getMap().get("key1")).getName()).isEqualTo("name4");
+	}
+
+	@Test
+	void testBindingWithUnbalancedBracketDoesNotBypassDisallowedFields() {
+		TestBean rod = new TestBean();
+		DataBinder binder = new DataBinder(rod);
+		binder.setDisallowedFields("someMap[key1]");
+
+		MutablePropertyValues pvs = new MutablePropertyValues();
+		pvs.add("someMap[key1]]", "value1");
+		pvs.add("someMap[key1]].name", "value2");
+		binder.bind(pvs);
+
+		assertThat(rod.getSomeMap().get("key1")).isNull();
+	}
+
 	/**
 	 * Tests for required field, both null, non-existing and empty strings.
 	 */
